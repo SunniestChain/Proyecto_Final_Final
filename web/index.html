@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Monitor de apnea</title>
+<style>
+:root { color-scheme: light; --borde: #d5d9de; --suave: #5f6b7a; --azul: #2f6fd6; }
+* { box-sizing: border-box; border-radius: 0; }
+body { margin: 0; background: #f6f7f9; color: #1b1f24; font: 15px/1.45 system-ui, sans-serif; }
+main { max-width: 960px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 16px; margin: 20px 0 8px; }
+.suave { color: var(--suave); font-size: 13px; }
+nav { display: flex; gap: 4px; margin: 16px 0; border-bottom: 2px solid var(--azul); }
+button, input, select { font: inherit; font-size: 14px; padding: 7px 14px; border: 1px solid var(--borde); background: #fff; color: inherit; }
+button { cursor: pointer; }
+nav button { border-bottom: 0; }
+nav button.activa, #ventanas button.activa { background: var(--azul); border-color: var(--azul); color: #fff; }
+.tarjetas { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.tarjetas div { background: #fff; border: 1px solid var(--borde); padding: 12px; }
+.tarjetas b { display: block; font-size: 26px; }
+canvas { display: block; width: 100%; height: 260px; background: #fff; border: 1px solid var(--borde); }
+.tabla { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--borde); font-size: 14px; }
+th, td { padding: 6px 8px; border-bottom: 1px solid var(--borde); text-align: left; }
+.barra { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; align-items: center; }
+.derecha { margin-left: auto; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="barra" style="justify-content: space-between">
+    <div>
+      <h1>Monitor de apnea</h1>
+      <div class="suave" id="estado">Cargando…</div>
+    </div>
+    <label>Noche <select id="noche"><option value="">En vivo</option></select></label>
+  </div>
+
+  <nav>
+    <button data-vista="grafica" class="activa">Gráfica</button>
+    <button data-vista="crudos">Datos crudos</button>
+    <button data-vista="eventos">Eventos</button>
+  </nav>
+
+  <section id="grafica">
+    <div class="tarjetas">
+      <div><span class="suave" id="t1">Respiraciones por minuto</span><b id="v1">—</b><span class="suave" id="n1"></span></div>
+      <div><span class="suave" id="t2">Tamaño de la onda</span><b id="v2">—</b><span class="suave" id="n2"></span></div>
+      <div><span class="suave" id="t3">Tiempo con señal</span><b id="v3">—</b><span class="suave" id="n3"></span></div>
+    </div>
+    <h2 id="tituloGrafica">Presión, últimos 2 min</h2>
+    <div class="barra" id="ventanas">
+      <button data-s="60">1 min</button>
+      <button data-s="120" class="activa">2 min</button>
+      <button data-s="600">10 min</button>
+      <button data-s="1800">30 min</button>
+      <button data-s="3600">1 h</button>
+    </div>
+    <form class="barra" id="formRango">
+      <label>Desde <input type="datetime-local" id="desde" step="1" required></label>
+      <label>Hasta <input type="datetime-local" id="hasta" step="1" required></label>
+      <button>Ver rango</button>
+      <button type="button" id="reiniciar">Volver a en vivo</button>
+    </form>
+    <div class="suave" id="avisoRango"></div>
+    <canvas id="lienzo"></canvas>
+    <div class="barra suave" style="justify-content: space-between"><span id="ejeIni"></span><span id="ejeMedio"></span><span id="ejeFin"></span></div>
+    <div class="suave">Línea: promedio de cada segundo. Banda azul: mínimo a máximo. Fondo naranja: posible movimiento. Fondo rojo: pausa o hipopnea registrada.</div>
+    <h2>Últimos registros</h2>
+    <div class="tabla"><table>
+      <thead><tr><th>id</th><th>dispositivo</th><th>fecha y hora</th><th>presión</th><th>mínimo</th><th>máximo</th></tr></thead>
+      <tbody id="recientes"></tbody>
+    </table></div>
+    <p class="suave">Estimado para observar la señal y comparar noches, no es un diagnóstico.</p>
+  </section>
+
+  <section id="crudos" hidden>
+    <form class="barra" id="buscar">
+      <input type="number" id="id" min="1" placeholder="1042" aria-label="Id del registro">
+      <button>Buscar id</button>
+      <button type="button" id="todos">Ver la lista</button>
+      <button type="button" id="csv" class="derecha">Descargar CSV</button>
+    </form>
+    <div class="barra">
+      <button type="button" id="nuevos">◀ Más nuevos</button>
+      <button type="button" id="viejos">Más viejos ▶</button>
+      <span class="suave" id="aviso"></span>
+    </div>
+    <div class="tabla"><table>
+      <thead><tr><th>id</th><th>dispositivo</th><th>fecha y hora</th><th>presión</th><th>mínimo</th><th>máximo</th></tr></thead>
+      <tbody id="filas"></tbody>
+    </table></div>
+  </section>
+
+  <section id="eventos" hidden>
+    <div class="tabla"><table>
+      <thead><tr><th>id</th><th>dispositivo</th><th>inicio</th><th>tipo</th><th>duración</th><th>movimiento</th></tr></thead>
+      <tbody id="filasEventos"></tbody>
+    </table></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+// id_noche se guarda en la base de datos pero no se muestra en las tablas
+const COLUMNAS = ['id', 'dispositivo', 'timestamp', 'presion', 'presion_min', 'presion_max'];
+const POR_PAGINA = 100;
+
+let noche = null;   // null = en vivo; si no, el id_noche elegido
+let lecturas = [];  // ordenadas por tiempo, cada una con t (milisegundos)
+let eventos = [];
+let ventana = 120;  // segundos que muestra la gráfica en vivo
+let rango = null;   // { ini, fin, datos, eventos, movs } cuando se eligió un tramo fijo
+let buscado = null, pagina = 0, noches = [], ultimaListaNoches = 0;
+
+async function pedir(ruta) {
+  const r = await fetch(ruta);
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+const fecha = t => new Date(t).toLocaleString('es-MX', { hour12: false });
+const aLocal = t => new Date(t - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+const ordenar = lista => lista.map(l => ({ ...l, t: Date.parse(l.timestamp) })).sort((a, b) => a.t - b.t);
+const horas = h => Math.floor(h) + ' h ' + Math.round(h % 1 * 60) + ' min';
+
+// textContent: lo que llega del API nunca se interpreta como HTML
+function llenar(cuerpo, filas, vacio) {
+  cuerpo.replaceChildren();
+  const agregar = valores => {
+    const tr = cuerpo.insertRow();
+    valores.forEach(v => tr.insertCell().textContent = v);
+    return tr;
+  };
+  if (!filas.length) agregar([vacio]).cells[0].colSpan = 6;
+  else filas.forEach(agregar);
+}
+const filaLectura = l => COLUMNAS.map(c => c === 'timestamp' ? fecha(l[c]) : l[c]);
+
+function tarjeta(k, titulo, valor, nota) {
+  $('t' + k).textContent = titulo;
+  $('v' + k).textContent = valor;
+  $('n' + k).textContent = nota;
+}
+
+// ---------- indicadores en vivo ----------
+
+// Quita la deriva lenta restando el promedio de los segundos vecinos (±7 s)
+function sinDeriva(datos) {
+  return datos.map(d => {
+    const v = datos.filter(o => Math.abs(o.t - d.t) <= 7000);
+    return { t: d.t, v: d.presion - v.reduce((s, o) => s + o.presion, 0) / v.length };
+  });
+}
+
+function amplitud(puntos) {
+  if (puntos.length < 10) return NaN;
+  const v = puntos.map(p => p.v).sort((a, b) => a - b);
+  return v[Math.floor(v.length * 0.9)] - v[Math.floor(v.length * 0.1)];
+}
+
+// Una respiración = la onda baja claramente y vuelve a subir
+function porMinuto(puntos) {
+  if (puntos.length < 30) return NaN;
+  const umbral = amplitud(puntos) * 0.15;
+  let abajo = false;
+  const subidas = [];
+  for (const p of puntos) {
+    if (p.v < -umbral) abajo = true;
+    else if (abajo && p.v > umbral) { subidas.push(p.t); abajo = false; }
+  }
+  if (subidas.length < 2) return NaN;
+  return 60000 * (subidas.length - 1) / (subidas[subidas.length - 1] - subidas[0]);
+}
+
+function indicadoresVivo(datos, fin) {
+  const puntos = sinDeriva(datos.filter(d => d.t > fin - 150000));
+  const rpm = porMinuto(puntos.filter(p => p.t > fin - 60000));
+  tarjeta(1, 'Respiraciones por minuto', isNaN(rpm) ? '—' : rpm.toFixed(0), 'estimado del último minuto');
+
+  const ahora = amplitud(puntos.filter(p => p.t > fin - 30000));
+  const antes = amplitud(puntos.filter(p => p.t <= fin - 30000));
+  // una onda 3 veces más grande de golpe casi siempre es que la persona se movió
+  const cociente = ahora / antes;
+  tarjeta(2, 'Tamaño de la onda', isNaN(cociente) ? '—' : cociente > 3 ? 'Movimiento' : Math.round(100 * cociente) + ' %',
+    'últimos 30 s contra los 2 min anteriores (menos de 70% = respiración reducida)');
+
+  const segundos = new Set(datos.filter(d => d.t > fin - 300000).map(d => Math.round(d.t / 1000))).size;
+  tarjeta(3, 'Tiempo con señal', Math.min(100, Math.round(segundos / 3)) + ' %', 'segundos recibidos en los últimos 5 min');
+}
+
+// ---------- indicadores de una noche ----------
+
+function indicadoresNoche(datos, marcas, movs) {
+  const h = datos.length / 3600;  // una lectura = un segundo con señal
+  const pausas = marcas.filter(e => e.tipo === 'pausa').length;
+  const indice = marcas.length / h;
+  const nivel = !(h >= 1) ? 'pocas horas con señal' : indice < 5 ? 'normal (menos de 5)' :
+    indice < 15 ? 'leve (5 a 15)' : indice < 30 ? 'moderado (15 a 30)' : 'severo (30 o más)';
+  // se divide entre las horas con datos; el análisis del ESP32 divide solo entre horas respirando, da algo más alto
+  tarjeta(1, 'Eventos por hora', h > 0 ? indice.toFixed(1) : '—',
+    nivel + ' · ' + pausas + ' pausas y ' + (marcas.length - pausas) + ' hipopneas');
+  tarjeta(2, 'Movimientos por hora', h > 0 ? (movs.length / h).toFixed(1) : '—', 'cambios bruscos de presión (aproximado)');
+  const total = datos.length ? (datos[datos.length - 1].t - datos[0].t) / 3600000 : 0;
+  tarjeta(3, 'Horas con datos', horas(h), 'de ' + horas(total) + ' grabadas (incluye ratos fuera de la almohada)');
+}
+
+// ---------- movimientos ----------
+
+// Posible movimiento: en 2 s la presión cambia mucho más de lo que venía cambiando.
+// Es la misma idea que usa el análisis del ESP32, pero con 1 dato por segundo.
+const MOV = {
+  veces: 3,  // el cambio debe ser tantas veces el normal de los ±150 s vecinos
+  piso: 1    // y mayor que tantas veces el cambio típico de todos los datos (evita marcar ruido)
+};
+
+// Recibe las lecturas ordenadas por t y devuelve los tramos [inicio, fin] en milisegundos
+function movimientos(datos) {
+  const saltos = datos.map((d, i) => {
+    const a = i && d.t - datos[i - 1].t <= 3000 ? datos[i - 1] : d;
+    return Math.max(a.presion_max, d.presion_max) - Math.min(a.presion_min, d.presion_min);
+  });
+  const percentil = (v, p) => v.sort((a, b) => a - b)[Math.floor(p * (v.length - 1))];
+  const piso = MOV.piso * percentil([...saltos], 0.5);
+
+  const tramos = [];
+  let normal = 0;
+  saltos.forEach((salto, i) => {
+    if (i % 10 === 0) normal = percentil(saltos.slice(Math.max(0, i - 150), i + 150), 0.8);
+    if (salto <= MOV.veces * normal || salto <= piso) return;
+    const ini = datos[i].t - 2000, fin = datos[i].t;
+    const ultimo = tramos[tramos.length - 1];
+    if (ultimo && ini <= ultimo[1] + 1000) ultimo[1] = fin;
+    else tramos.push([ini, fin]);
+  });
+  return tramos;
+}
+
+// ---------- gráfica ----------
+
+function dibujar(datos, marcas, movs, ini, fin) {
+  const largo = fin - ini;
+  $('ejeIni').textContent = fecha(ini);
+  $('ejeMedio').textContent = fecha(ini + largo / 2);
+  $('ejeFin').textContent = fecha(fin);
+
+  const c = $('lienzo');
+  const W = c.width = c.clientWidth * devicePixelRatio;
+  const H = c.height = c.clientHeight * devicePixelRatio;
+  const x = c.getContext('2d');
+  const d = datos.filter(p => p.t >= ini && p.t <= fin);
+  if (!d.length || !(largo > 0)) return;
+  // La escala ignora el 0.5% más extremo: si no, un solo movimiento aplasta la respiración
+  const bajos = d.map(p => p.presion_min).sort((a, b) => a - b);
+  const altos = d.map(p => p.presion_max).sort((a, b) => a - b);
+  const lo = bajos[Math.floor(bajos.length * 0.005)], hi = altos[Math.ceil(altos.length * 0.995) - 1];
+  const margen = (hi - lo) * 0.08 || 1;
+  const px = t => (t - ini) / largo * W;
+  const py = v => H - (v - lo + margen) / (hi - lo + 2 * margen) * H;
+
+  x.fillStyle = 'rgba(227,163,59,0.35)';
+  movs.forEach(([a, b]) => x.fillRect(px(a), 0, Math.max(2, px(b) - px(a)), H));
+  x.fillStyle = 'rgba(217,68,59,0.22)';
+  marcas.forEach(e => {
+    const a = Date.parse(e.timestamp);
+    x.fillRect(px(a), 0, Math.max(2, e.duracion_s * 1000 / largo * W), H);
+  });
+
+  // un hueco de más de 3 s corta la línea en lugar de inventar datos
+  const tramos = [];
+  d.forEach((p, i) => {
+    if (!i || p.t - d[i - 1].t > 3000) tramos.push([]);
+    tramos[tramos.length - 1].push(p);
+  });
+  tramos.forEach(t => {
+    x.beginPath();
+    t.forEach(p => x.lineTo(px(p.t), py(p.presion_max)));
+    [...t].reverse().forEach(p => x.lineTo(px(p.t), py(p.presion_min)));
+    x.fillStyle = 'rgba(47,111,214,0.18)';
+    x.fill();
+    x.beginPath();
+    t.forEach(p => x.lineTo(px(p.t), py(p.presion)));
+    x.strokeStyle = '#2f6fd6';
+    x.lineWidth = (largo > 1800000 ? 1 : 2) * devicePixelRatio;
+    x.stroke();
+  });
+}
+
+// ---------- pintar todo ----------
+
+function pintar() {
+  const ultima = lecturas.length ? lecturas[lecturas.length - 1].t : Date.now();
+  const movsTodos = movimientos(lecturas);
+
+  if (noche === null) {
+    indicadoresVivo(lecturas, ultima);  // los indicadores siempre son de lo más reciente
+    const edad = Math.round((Date.now() - ultima) / 1000);
+    $('estado').textContent = !lecturas.length ? 'Sin datos' :
+      edad <= 10 ? 'En vivo' : 'Sin datos nuevos. Última lectura: ' + fecha(ultima);
+  } else {
+    indicadoresNoche(lecturas, eventos, movsTodos);
+    $('estado').textContent = lecturas.length ?
+      'Noche ' + noche + ': ' + fecha(lecturas[0].t) + ' a ' + fecha(ultima) : 'Esta noche no tiene lecturas.';
+  }
+
+  if (rango) dibujar(rango.datos, rango.eventos, rango.movs, rango.ini, rango.fin);
+  else if (noche === null) dibujar(lecturas, eventos, movsTodos, ultima - ventana * 1000, ultima);
+  else dibujar(lecturas, eventos, movsTodos, lecturas.length ? lecturas[0].t : 0, ultima);
+
+  const recientes = lecturas.slice(-5).reverse();
+  llenar($('recientes'), recientes.map(filaLectura), 'Todavía no hay lecturas.');
+  pintarCrudos();
+  llenar($('filasEventos'), [...eventos].reverse().map(e =>
+    [e.id, e.dispositivo, fecha(e.timestamp), e.tipo, e.duracion_s + ' s', e.con_movimiento ? 'sí' : 'no']),
+    'No hay pausas ni hipopneas registradas.');
+}
+
+function pintarCrudos() {
+  if (buscado) return;
+  const total = lecturas.length;
+  pagina = Math.max(0, Math.min(pagina, Math.ceil(total / POR_PAGINA) - 1));
+  const hasta = total - pagina * POR_PAGINA, desde = Math.max(0, hasta - POR_PAGINA);
+  llenar($('filas'), lecturas.slice(desde, hasta).reverse().map(filaLectura), 'Todavía no hay lecturas.');
+  $('aviso').textContent = total ? 'Registros ' + (total - hasta + 1) + ' a ' + (total - desde) + ' de ' + total +
+    (noche === null ? ' (los más recientes)' : ' de la noche ' + noche) : '';
+}
+
+// ---------- datos ----------
+
+async function cargarNoches() {
+  noches = await pedir('/noches');
+  const sel = $('noche'), elegida = sel.value;
+  sel.replaceChildren(new Option('En vivo', ''));
+  noches.forEach(n => sel.add(new Option('Noche ' + n.id_noche + ' · ' +
+    new Date(n.inicio).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) +
+    ' · ' + horas(n.lecturas / 3600) + ' · ' + n.eventos + ' eventos', n.id_noche)));
+  sel.value = elegida;
+  ultimaListaNoches = Date.now();
+}
+
+async function ciclo() {
+  try {
+    if (Date.now() - ultimaListaNoches > 15000) await cargarNoches();
+    if (noche === null) {
+      const limite = Math.max(600, ventana + 300);
+      const [l, e] = await Promise.all([pedir('/lecturas?limite=' + limite), pedir('/eventos?limite=100')]);
+      if (noche === null) {  // pudieron elegir una noche mientras llegaba la respuesta
+        lecturas = ordenar(l);
+        eventos = ordenar(e);
+        pintar();
+      }
+    }
+  } catch (err) {
+    $('estado').textContent = 'No se pudo leer el API. Revisa que esté corriendo.';
+  }
+  setTimeout(ciclo, 2000);  // la siguiente petición sale hasta que termina esta
+}
+
+async function elegirNoche(valor) {
+  noche = valor === '' ? null : Number(valor);
+  rango = null;
+  buscado = null;
+  pagina = 0;
+  $('avisoRango').textContent = '';
+  $('ventanas').hidden = noche !== null;
+  $('reiniciar').textContent = noche === null ? 'Volver a en vivo' : 'Toda la noche';
+  if (noche === null) {
+    $('tituloGrafica').textContent = 'Presión, últimos ' + document.querySelector('#ventanas .activa').textContent;
+    lecturas = [];
+    eventos = [];
+    $('estado').textContent = 'Cargando…';
+    return;  // el ciclo trae los datos en vivo
+  }
+  $('estado').textContent = 'Cargando la noche ' + noche + '…';
+  try {
+    const [l, e] = await Promise.all([pedir('/lecturas?noche=' + noche), pedir('/eventos?noche=' + noche)]);
+    if (noche !== Number(valor)) return;
+    lecturas = ordenar(l);
+    eventos = ordenar(e);
+    $('tituloGrafica').textContent = 'Presión, toda la noche';
+    if (lecturas.length) {
+      $('desde').value = aLocal(lecturas[0].t);
+      $('hasta').value = aLocal(lecturas[lecturas.length - 1].t);
+    }
+    pintar();
+  } catch (err) {
+    $('estado').textContent = 'No se pudo leer la noche ' + noche + '.';
+  }
+}
+
+// ---------- botones ----------
+
+$('noche').onchange = ev => elegirNoche(ev.target.value);
+
+document.querySelectorAll('nav button').forEach(boton => boton.onclick = () => {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('activa', b === boton));
+  document.querySelectorAll('section').forEach(s => s.hidden = s.id !== boton.dataset.vista);
+  pintar();  // el canvas mide 0 mientras está oculto
+});
+
+function marcarVentana(activa) {
+  document.querySelectorAll('#ventanas button').forEach(b => b.classList.toggle('activa', b === activa));
+}
+
+function verVentana(boton) {
+  rango = null;
+  ventana = Number(boton.dataset.s);
+  marcarVentana(boton);
+  $('tituloGrafica').textContent = 'Presión, últimos ' + boton.textContent;
+  $('avisoRango').textContent = '';
+  pintar();  // con ventanas largas, el resto llega en la siguiente actualización
+}
+
+document.querySelectorAll('#ventanas button').forEach(b => b.onclick = () => verVentana(b));
+
+$('reiniciar').onclick = () => {
+  if (noche === null) return verVentana(document.querySelector('#ventanas [data-s="' + ventana + '"]'));
+  rango = null;
+  $('tituloGrafica').textContent = 'Presión, toda la noche';
+  $('avisoRango').textContent = '';
+  pintar();
+};
+
+$('formRango').onsubmit = async ev => {
+  ev.preventDefault();
+  const ini = new Date($('desde').value).getTime();  // hora local de esta compu
+  const fin = new Date($('hasta').value).getTime();
+  if (!(fin > ini)) { $('avisoRango').textContent = '"Hasta" debe ser después de "Desde".'; return; }
+  $('avisoRango').textContent = 'Cargando…';
+  try {
+    let vecinos, marcas;
+    if (noche === null) {
+      // 150 s de más a cada lado: el movimiento se juzga contra los datos vecinos
+      const q = '?desde=' + new Date(ini - 150000).toISOString() + '&hasta=' + new Date(fin + 150000).toISOString();
+      const qe = '?desde=' + new Date(ini - 600000).toISOString() + '&hasta=' + new Date(fin).toISOString();
+      [vecinos, marcas] = await Promise.all([pedir('/lecturas' + q), pedir('/eventos' + qe)]);
+      vecinos = ordenar(vecinos);
+    } else {
+      vecinos = lecturas;
+      marcas = eventos;
+    }
+    const datos = vecinos.filter(p => p.t >= ini && p.t <= fin);
+    rango = { ini, fin, datos, eventos: marcas, movs: movimientos(vecinos) };
+    marcarVentana(null);
+    $('tituloGrafica').textContent = 'Presión, rango elegido';
+    $('avisoRango').textContent = datos.length ? datos.length + ' lecturas en el rango (gráfica fija).' : 'No hay lecturas en ese rango.';
+    pintar();
+  } catch (err) {
+    $('avisoRango').textContent = 'No se pudo leer el API. Revisa que esté corriendo.';
+  }
+};
+
+$('buscar').onsubmit = async ev => {
+  ev.preventDefault();
+  const id = $('id').value;
+  if (!id) { $('aviso').textContent = 'Escribe un id.'; return; }
+  buscado = id;
+  try {
+    llenar($('filas'), [filaLectura(await pedir('/lecturas/' + encodeURIComponent(id)))]);
+    $('aviso').textContent = 'Registro ' + id;
+  } catch (err) {
+    llenar($('filas'), [], 'No existe el registro ' + id + '.');
+    $('aviso').textContent = '';
+  }
+};
+
+$('todos').onclick = () => { buscado = null; $('id').value = ''; pintarCrudos(); };
+$('nuevos').onclick = () => { buscado = null; pagina--; pintarCrudos(); };
+$('viejos').onclick = () => { buscado = null; pagina++; pintarCrudos(); };
+
+$('csv').onclick = async () => {
+  const campos = [...COLUMNAS, 'id_noche'];
+  const comillas = v => '"' + String(v).replace(/^([=+\-@])(?!\d)/, "'$1").replace(/"/g, '""') + '"';
+  try {
+    const todas = await pedir('/lecturas' + (noche === null ? '' : '?noche=' + noche));
+    const texto = [campos.join(',')].concat(todas.map(l => campos.map(c => comillas(l[c])).join(','))).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([texto], { type: 'text/csv' }));
+    a.download = noche === null ? 'lecturas.csv' : 'noche' + noche + '.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  } catch (err) {
+    $('aviso').textContent = 'No se pudo descargar. Revisa que el API esté corriendo.';
+  }
+};
+
+addEventListener('resize', pintar);
+ciclo();
+</script>
+</body>
+</html>

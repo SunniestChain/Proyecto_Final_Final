@@ -1,62 +1,250 @@
-# Proyecto Final: Reto de IoT (TC1004B)
+# Monitor de apnea del sueño con almohada de aire (IoT)
 
-## 1. Contexto y objetivo del proyecto
+Una almohada de aire medio inflada va debajo del colchón, a la altura del pecho. Al respirar, su presión sube y baja. Un sensor de presión conectado a un ESP32 la mide 10 veces por segundo, la guarda toda la noche en la memoria de la placa y manda un resumen por segundo por WiFi a un servicio web (Flask + SQLite). Una página web muestra la señal en vivo, tres indicadores, los datos crudos y las noches guardadas.
 
-El reto del curso consiste en diseñar e implementar, en equipo, una aplicación de Internet de las Cosas (IoT) que resuelva un problema real y actual. El sistema debe integrar hardware (sensores y/o actuadores), un backend con base de datos y servicio web, y una aplicación cliente que permita visualizar la información y, en su caso, controlar los actuadores. El cierre del reto es la presentación del prototipo funcional en la última semana.
+> Es un estimado para comparar noches y llevarle datos al médico. **No es un diagnóstico.** La almohada mide el movimiento del pecho, no el aire ni el oxígeno.
 
-Este documento describe los siete requerimientos obligatorios del proyecto final y la rúbrica con la que se evaluará cada uno.
 
-## 2. Requerimientos del proyecto
+## Estructura
 
-### 2.1 Solución de un problema real en la actualidad por medio de una aplicación de IoT
+| Carpeta o archivo | Qué es |
+|---|---|
+| `datos/monitor-apnea/monitor-apnea/monitor_apnea/monitor_apnea.ino` | Código del ESP32 (grabación, envío en vivo, página propia y análisis) |
+| `datos/monitor-apnea/monitor-apnea/monitor_apnea/prueba_analisis.js` | Pruebas del análisis con 6 noches simuladas (`node prueba_analisis.js` dentro de `monitor_apnea`) |
+| `datos/monitor-apnea/monitor-apnea/monitor_apnea/noche_recuperada/` | La primera noche real (10 h) recuperada del ESP32: `noche_completa.bin` (crudo), `senal.csv` (10 datos por segundo, 14 MB), `eventos.csv` (pausas e hipopneas) y `prueba_corta.bin` (13 min de prueba). En los CSV la hora es el tiempo desde que se prendió el ESP32 |
+| `api/api_apnea.py` | Servicio web REST con CRUD sobre SQLite |
+| `web/index.html` | Aplicación cliente y tablero (la sirve el mismo API) |
+| `carga_init.py` | Carga en el API las noches que ya están grabadas en la carpeta de datos |
+| `simulador.py` | Respaldo para la demo: hace de sensor con una noche grabada |
+| [Presentación](https://claude.ai/artifact/C993nbyE9Ve3nTciRYig56) | 9 diapositivas: problema, decisiones técnicas y resultados (se descarga como PowerPoint o PDF) |
 
-El punto de partida del proyecto es un problema concreto y vigente (ambiental, agrícola, industrial, de seguridad, de salud, doméstico, etc.) que pueda resolverse o mitigarse mediante una solución de IoT. No basta con elegir sensores y después buscarles una justificación: el equipo debe poder explicar, con datos o referencias, por qué el problema es real y por qué una solución de IoT es pertinente para atenderlo.
+```
+ESP32 + sensor ──POST /lecturas (1 por segundo, WiFi)──► API Flask ──► SQLite (apnea.db)
+                                                            │
+             página web (gráfica, indicadores, datos) ◄─GET─┘
+```
 
-### 2.2 Dos sensores y/o actuadores
+El ESP32, `carga_init.py` y `simulador.py` solo usan HTTP (GET y POST). Ninguno abre la base de datos: todas las altas y cambios pasan por el API.
 
-El sistema debe incluir al menos dos sensores, dos actuadores, o una combinación de ambos (por ejemplo, un sensor de humedad y un actuador que active una bomba de riego). Cada uno debe estar justificado en función del problema elegido, correctamente conectado al microcontrolador, y con su lectura o control verificado de forma individual antes de integrarlo al resto del sistema.
+## Cómo correrlo
 
-### 2.3 Base de datos con al menos una tabla donde se guarde información de sensores
+Requisitos: Python 3.10 o más nuevo y, para la placa, Arduino IDE con el paquete ESP32 (probado con la versión 4.0.0).
 
-La información capturada por los sensores (y, si aplica, el estado de los actuadores) debe almacenarse en una base de datos, en al menos una tabla diseñada específicamente para ese propósito, con los tipos de datos adecuados para cada lectura (numéricos, marcas de tiempo, identificadores de dispositivo, etc.). La captura debe ser automática, es decir, alimentada en tiempo real por el sistema y no cargada manualmente.
+1. Instala Flask (una vez):
 
-### 2.4 Servicio web con operaciones CRUD para al menos una tabla
+   ```powershell
+   pip install -r requirements.txt
+   ```
 
-Sobre esa tabla (o sobre otra tabla relevante del sistema), el equipo debe implementar un servicio web tipo API REST que exponga las cuatro operaciones CRUD (crear, leer, actualizar y eliminar registros), siguiendo el mismo patrón visto en clase con Flask: rutas claras, manejo del cuerpo de la petición en JSON, y respuestas consistentes para cada operación.
+2. Arranca el API desde esta carpeta. La base `api/apnea.db` se crea sola:
 
-### 2.5 Aplicación de escritorio o web que muestre información de sensores o controle actuadores
+   ```powershell
+   python api\api_apnea.py
+   ```
 
-El sistema necesita una aplicación cliente (de escritorio o web) que consuma el servicio web descrito en el punto anterior, ya sea para mostrar la información capturada por los sensores, para controlar los actuadores, o ambas cosas. Esta aplicación es la interfaz con la que un usuario final interactuaría con el sistema, por lo que debe ser funcional y clara, sin necesidad de que sea vistosa.
+3. En otra terminal, carga las noches ya grabadas (tarda unos segundos):
 
-### 2.6 Visualización de los datos en tiempo real y análisis, con al menos 3 indicadores distintos
+   ```powershell
+   python carga_init.py
+   ```
 
-Además de mostrar los datos crudos, el proyecto debe incluir un tablero de visualización en tiempo real con al menos tres indicadores distintos derivados del análisis de los datos capturados (por ejemplo: promedio de una lectura en una ventana de tiempo, valor máximo o mínimo del día, número de eventos de activación de un actuador, porcentaje de tiempo fuera de un rango esperado, tendencia reciente). Los tres indicadores deben aportar información útil para interpretar el comportamiento del sistema, no ser variaciones triviales de un mismo dato.
+4. Abre `http://localhost:5003/`. Arriba a la derecha eliges **En vivo** o una noche guardada.
 
-### 2.7 Prototipo funcional
+5. Para recibir datos en vivo del ESP32, sigue [Envío en vivo al API](#envío-en-vivo-al-api) más abajo.
 
-El entregable final es un prototipo funcional, es decir, el sistema completo (sensores/actuadores, base de datos, servicio web, aplicación cliente y visualización) integrado y operando de principio a fin, no solo sus componentes por separado. El equipo debe poder hacer una demostración en vivo.
+**Simulador**, este comando hace de sensor con la noche grabada, una lectura por segundo:
 
-## 3. Entregable final
+```powershell
+python simulador.py
+```
 
-Para la presentación de la semana 10, cada equipo debe llevar:
+Si Windows pregunta por el firewall al arrancar el API, permite el acceso en redes privadas: el ESP32 tiene que poder llegar a la compu.
 
-- El prototipo funcional, listo para una demostración en vivo
-- El código fuente del proyecto (microcontrolador, servicio web, aplicación cliente), con un README que explique cómo correrlo
-- El modelo de la base de datos (diagrama o descripción de la tabla o tablas usadas)
-- El tablero de visualización con los tres indicadores, accesible durante la demostración
-- Una presentación breve que explique el problema resuelto, las decisiones técnicas tomadas y los resultados obtenidos
+## ESP32 y sensor
 
-## 4. Rúbrica de evaluación
+### Material
 
-| Criterio | Puntos | Excelente | Bueno | Suficiente | No suficiente |
-|---|---|---|---|---|---|
-| Problema real y pertinencia de la solución IoT | 10 | El problema es real, está bien delimitado y es relevante; la solución de IoT propuesta se justifica claramente como respuesta a ese problema | El problema es real y relevante, pero la delimitación o la justificación de la solución es algo general | El problema es identificable pero vago, o se conecta débilmente con la solución de IoT propuesta | No queda claro qué problema real resuelve el proyecto, o la solución no tiene relación clara con IoT |
-| Sensores y/o actuadores (mínimo 2) | 15 | Al menos dos sensores o actuadores correctamente seleccionados, justificados y funcionando de forma confiable, con manejo adecuado de errores de lectura o control | Los dos sensores o actuadores funcionan correctamente, aunque sin manejo robusto de errores o sin justificar del todo su selección | Los dos sensores o actuadores están presentes pero con funcionamiento intermitente o lecturas poco confiables | Hay menos de dos sensores o actuadores, o no funcionan de forma demostrable |
-| Base de datos | 15 | La base de datos tiene al menos una tabla bien diseñada (tipos de datos adecuados, estructura clara) que almacena de forma automática y correcta la información de los sensores | La base de datos es funcional y guarda la información de los sensores, con algún aspecto de diseño mejorable | La base de datos está presente pero con errores de diseño, o no captura toda la información esperada | No hay una base de datos funcional, o los datos de los sensores no se guardan de forma confiable |
-| Servicio web con operaciones CRUD | 15 | El servicio web implementa correctamente las cuatro operaciones CRUD sobre la tabla correspondiente, con manejo adecuado de errores y respuestas consistentes en JSON | Las cuatro operaciones CRUD están implementadas y funcionan, con manejo de errores limitado | El servicio web está implementado pero falta una o más operaciones CRUD, o alguna no funciona correctamente | No hay un servicio web funcional, o no expone operaciones CRUD reales sobre la base de datos |
-| Aplicación de escritorio o web | 15 | La aplicación es funcional, con una interfaz clara, y muestra la información de los sensores o controla los actuadores de forma confiable, consumiendo el servicio web | La aplicación cumple su propósito, con una interfaz mejorable o alguna función limitada | La aplicación está presente pero con funcionalidad incompleta o problemas de usabilidad relevantes | No hay una aplicación funcional, o no se conecta realmente con los datos o servicios del sistema |
-| Visualización en tiempo real y análisis (3 indicadores) | 15 | El tablero muestra datos en tiempo real y al menos tres indicadores distintos, bien elegidos, que aportan información útil sobre el comportamiento del sistema | Hay al menos tres indicadores funcionando en tiempo real, aunque alguno aporta poco valor analítico o se parece demasiado a otro | La visualización está presente pero con menos de tres indicadores, sin actualización realmente en tiempo real, o con indicadores poco relevantes | No hay una visualización funcional, o los datos mostrados no corresponden a información real del sistema |
-| Prototipo funcional integrado | 15 | Todos los componentes (sensores/actuadores, base de datos, servicio web, aplicación, visualización) funcionan integrados de principio a fin, de forma estable, y el prototipo es demostrable en vivo | El prototipo integra todos los componentes y funciona en general, con alguna falla puntual o algo de intervención manual durante la demostración | El prototipo integra la mayoría de los componentes, pero requiere intervención frecuente o falla en partes relevantes durante la demostración | Los componentes funcionan de forma aislada, o no es posible demostrar un prototipo integrado funcionando |
-| **Total** | **100** | | | | |
+- ESP32 (DevKit)
+- Sensor de presión MPS20N0040D con chip HX710B
+- Almohada inflable, manguera y conector en T con válvula
+- Cargador de celular de pared (mejor que pila: muchas pilas se apagan solas si el aparato gasta poco)
 
-El equipo debe estar preparado para explicar y defender las decisiones técnicas tomadas en cada componente, ya que la presentación final forma parte de cómo se valora el prototipo, no solo su funcionamiento durante la demostración.
+### Conexión
+
+| Sensor | ESP32 |
+|---|---|
+| VCC | 3V3 |
+| GND | GND |
+| SCK | D19 |
+| OUT | D18 |
+
+### Subir el código
+
+1. Abre `datos/monitor-apnea/monitor-apnea/monitor_apnea/monitor_apnea.ino` en Arduino IDE (Archivo → Abrir). Es un solo archivo: grabación, envío, página propia y análisis.
+2. Placa: **ESP32 Dev Module**.
+3. En Herramientas revisa:
+   - **Partition Scheme:** Default 4MB with spiffs
+   - **Erase All Flash Before Sketch Upload:** Disabled (si está en Enabled, borra las noches cada vez que subes el código)
+4. Súbelo.
+
+### Envío en vivo al API
+
+Mientras graba, el ESP32 manda un resumen por segundo (promedio, mínimo y máximo de la presión) con `POST /lecturas`. La noche se sigue guardando completa en su memoria.
+
+El WiFi de tu casa y la dirección del API se configuran desde la página del propio ESP32 y se guardan en la placa. No hay que editar el código ni volver a subirlo.
+
+1. Arranca el API en la compu (`python api\api_apnea.py`). Si Windows pregunta por el firewall, permite el acceso en redes privadas. Anota la línea `Running on http://...:5003` que **no** dice 127.0.0.1: esa es la dirección del API.
+2. Aprieta **BOOT**, conéctate a la red **MonitorApnea** (clave `respira123`) y abre **http://192.168.4.1**.
+3. Abre la sección **Envío en vivo a la compu** y toca **Buscar redes**. Elige tu WiFi (2.4 GHz), escribe su clave y la dirección del API, y toca **Guardar**.
+4. Toca **Probar conexión**. Debe decir "Todo bien: se conectó a … y el API respondió".
+5. Toca **Grabar otra noche**. En el Monitor Serie debe salir `ENVIO: conectado al API (201)`.
+6. En la compu abre `http://localhost:5003/` y deja el selector en **En vivo**.
+
+- La clave del WiFi se guarda solo en la placa; la página nunca la vuelve a mostrar. Para cambiar de red, repite los pasos; **Desactivar envío** la borra.
+- Sin red configurada no hay envío y el WiFi queda apagado mientras graba.
+- Si se cae el WiFi o el API, guarda hasta 10 minutos de lecturas y las manda después. Lo pendiente se pierde si apagas el ESP32 o aprietas BOOT.
+- Sin internet no hay hora de reloj: cada lectura queda con la hora en que la recibió el API.
+- **Revisa el ruido:** el WiFi puede ensuciar la señal. Graba unos minutos con y sin envío, en la misma postura, y compara las gráficas.
+
+### Uso sin computadora
+
+**En la noche**
+1. Conéctalo al cargador de pared, **no a la compu** (la compu lo puede reiniciar y cortar la noche).
+2. Parpadea 3 veces: ya está grabando. Luego el LED se apaga para no molestar.
+3. Si el LED parpadea rápido, algo anda mal: cable suelto o memoria llena.
+
+**En la mañana**
+1. Aprieta el botón **BOOT**.
+2. Conéctate a la red WiFi **MonitorApnea** (clave `respira123`).
+3. Abre **http://192.168.4.1**. Si el celular dice "sin internet", dile que te quedas conectado o apaga los datos móviles.
+4. Ahí ves cada noche: eventos por hora, la gráfica completa y cada pausa de cerca. También puedes bajar los CSV y el archivo crudo (`.bin`), que `carga_init.py --carpeta <carpeta>` puede cargar al API.
+5. Para grabar otra noche: botón **Grabar otra noche** o BOOT otra vez.
+
+**Memoria:** caben unas 2 noches. El ESP32 **nunca borra nada solo**: si se llena, deja de grabar y parpadea. Descarga y borra las noches viejas desde su página.
+
+**Para acomodar la almohada:** con el ESP32 conectado a la compu, abre Herramientas → Serial Plotter a 115200. Mete o saca aire hasta que la onda se vea grande. Si dice TOPADO, sácale aire.
+
+### Cómo decide qué es una pausa
+
+- **Pausa (apnea):** la onda baja a menos de 20% de lo normal **y la línea se queda quieta** por 10 s o más.
+- **Hipopnea:** la respiración baja 30% o más por 10 s o más, y termina con un respiro grande o un movimiento.
+- **Lo normal** se mide con las respiraciones de los 2 minutos anteriores, en la misma postura.
+- **No cuenta como pausa:** moverse o voltearse, acomodarse despacio en la almohada, levantarse (más de 2 min sin señal) ni cuando el sensor no responde.
+- **Eventos por hora:** se divide solo entre las horas con señal. Como referencia: menos de 5 normal, 5–15 leve, 15–30 moderado, 30 o más severo.
+
+Los ajustes están en `CONFIG`, dentro de `monitor_apnea.ino`. Si los cambias, corre las pruebas (`node prueba_analisis.js`).
+
+### Resultado de la primera noche
+
+- 10 h grabadas, 7.8 h con señal. La persona se levantó cerca de la hora 9.
+- Señal muy limpia: la respiración es 50 a 300 veces más grande que el ruido. Unas 12 respiraciones por minuto.
+- 10 pausas y 32 hipopneas: **unos 5.4 eventos por hora**. (El tablero muestra 4.2 porque divide entre las 10 h con datos, no solo entre las horas respirando.)
+
+## Servicio web
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| POST | `/lecturas` | Crea una lectura, o varias si el cuerpo es una lista (máximo 5000) |
+| GET | `/lecturas` | Lista, la más nueva primero. Filtros: `?noche=1`, `?desde=…&hasta=…` (ISO 8601), `?limite=100` |
+| GET | `/lecturas/<id>` | Muestra un registro |
+| PUT | `/lecturas/<id>` | Actualiza solo los campos enviados |
+| DELETE | `/lecturas/<id>` | Elimina un registro |
+| — | `/eventos…` | Las mismas cinco rutas para pausas e hipopneas |
+| GET | `/noches` | Resumen de cada noche: inicio, fin, número de lecturas y de eventos |
+| GET | `/` | La página web |
+
+Errores: 400 con `{"mensaje": …, "campos": […]}` si faltan datos o son inválidos, y 404 si el id no existe. Una fecha sin zona horaria se toma como UTC.
+
+### Ejemplos para Postman (Body → raw → JSON)
+
+`POST http://localhost:5003/lecturas`
+
+```json
+{ "dispositivo": "esp32-1", "presion": 4043445, "presion_min": 4041425, "presion_max": 4051877 }
+```
+
+`POST http://localhost:5003/eventos`
+
+```json
+{ "dispositivo": "esp32-1", "tipo": "pausa", "duracion_s": 13.0, "con_movimiento": false }
+```
+
+`PUT http://localhost:5003/eventos/1`
+
+```json
+{ "duracion_s": 15.1 }
+```
+
+`GET http://localhost:5003/lecturas/1` muestra un registro y `DELETE http://localhost:5003/lecturas/1` lo borra. Desde otro equipo de la misma red, cambia `localhost` por la IP de la compu.
+
+## Modelo de la base de datos
+
+```mermaid
+erDiagram
+    LECTURAS {
+        INTEGER id PK
+        TEXT dispositivo
+        INTEGER presion
+        INTEGER presion_min
+        INTEGER presion_max
+        TEXT timestamp
+        INTEGER id_noche
+    }
+    EVENTOS {
+        INTEGER id PK
+        TEXT dispositivo
+        TEXT tipo
+        REAL duracion_s
+        INTEGER con_movimiento
+        TEXT timestamp
+        INTEGER id_noche
+    }
+    LECTURAS }o..o{ EVENTOS : "misma id_noche"
+```
+
+**lecturas**: una por cada segundo de señal. Las llena el ESP32 automáticamente.
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| id | INTEGER, llave primaria | Autoincremental |
+| dispositivo | TEXT | Qué placa la mandó (`esp32-1`) |
+| presion | INTEGER | Promedio de las 10 muestras del segundo, en cuentas crudas del HX710B (24 bits con signo) |
+| presion_min | INTEGER | Mínimo del segundo |
+| presion_max | INTEGER | Máximo del segundo |
+| timestamp | TEXT | Fecha y hora en ISO 8601, UTC. Si no se manda, la pone el servidor |
+| id_noche | INTEGER | Noche a la que pertenece (ver abajo) |
+
+**eventos**: una fila por cada pausa (apnea) o hipopnea.
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| id | INTEGER, llave primaria | Autoincremental |
+| dispositivo | TEXT | Qué placa o fuente lo registró |
+| tipo | TEXT | `pausa` o `hipopnea` (restricción CHECK) |
+| duracion_s | REAL | Duración en segundos |
+| con_movimiento | INTEGER | 0 o 1: terminó con un movimiento |
+| timestamp | TEXT | Inicio del evento, ISO 8601 UTC |
+| id_noche | INTEGER | Noche a la que pertenece |
+
+**Cómo se asigna `id_noche`:** si no viene en la petición, el API la calcula. Una lectura sigue la noche de la lectura anterior del mismo dispositivo si llegó menos de 30 minutos después; si no, empieza una noche nueva. `carga_init.py` la manda explícitamente, una por archivo. Las dos tablas tienen índices sobre `id_noche` y `timestamp`, porque la página filtra por esos campos.
+
+Se guarda un resumen por segundo y no las 10 muestras crudas para que la tabla no crezca a 360,000 filas por noche. Las muestras completas siguen en la memoria del ESP32 (archivos `.bin`), de donde se pueden recuperar.
+
+## Tablero e indicadores
+
+**En vivo**, de lo más reciente:
+1. **Respiraciones por minuto** del último minuto.
+2. **Tamaño de la onda**: amplitud de los últimos 30 s contra los 2 minutos anteriores. Menos de 70% sugiere respiración reducida, y más de 300% indica movimiento.
+3. **Tiempo con señal**: porcentaje de segundos recibidos en los últimos 5 minutos. Detecta si el sensor o el WiFi fallan.
+
+**Por noche:** eventos por hora (con el nivel de referencia: menos de 5 normal, 5–15 leve, 15–30 moderado, 30 o más severo), movimientos por hora y horas con datos.
+
+La gráfica permite elegir la ventana (1 min a 1 h) o un rango con inicio y fin, y marca en naranja los posibles movimientos y en rojo las pausas e hipopneas.
+
+## Limitaciones conocidas
+
+- El ESP32 todavía no manda pausas ni hipopneas a `/eventos`, porque ese análisis lo hace la página propia del ESP32 en la mañana. Los eventos de la noche grabada vienen de ese análisis, cargados con `carga_init.py`.
+- Los indicadores en vivo y la detección de movimiento usan 1 dato por segundo, así que son aproximados. En la noche real, el 95% de lo marcado como movimiento coincide con el análisis completo, pero se detecta cerca de la mitad.
+- La detección no está validada contra un estudio de sueño ni contra el CPAP. Falta comparar varias noches con los datos del CPAP (tarjeta SD, se lee con OSCAR).
+- No se ha probado con un gato en la cama ni con dos personas.
+

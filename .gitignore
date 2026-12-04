@@ -1,0 +1,5 @@
+api/apnea.db
+api/apnea.db-wal
+api/apnea.db-shm
+__pycache__/
+*.pyc
