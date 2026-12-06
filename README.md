@@ -16,7 +16,6 @@ Una almohada de aire medio inflada va debajo del colchón, a la altura del pecho
 | `web/index.html` | Aplicación cliente y tablero (la sirve el mismo API) |
 | `carga_init.py` | Carga en el API las noches que ya están grabadas en la carpeta de datos |
 | `simulador.py` | Respaldo para la demo: hace de sensor con una noche grabada |
-| [Presentación](https://claude.ai/artifact/C993nbyE9Ve3nTciRYig56) | 9 diapositivas: problema, decisiones técnicas y resultados (se descarga como PowerPoint o PDF) |
 
 ```
 ESP32 + sensor ──POST /lecturas (1 por segundo, WiFi)──► API Flask ──► SQLite (apnea.db)
